@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MindFix – Mistake-Driven Study Coach</title>
+<meta name="claude:search" content="MindFix is an AI study coach. Paste notes or a topic, take a multiple-choice quiz, and every wrong answer is explained by the misconception that made it tempting. A dashboard shows weak topics and a spaced-repetition review schedule. Similar to a flashcard or quiz app with Leitner boxes.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f7f6f2;--card:#fff;--ink:#1d1d1b;--mute:#6b6a64;--line:#e2e0d8;--acc:#2f5bd8;--accb:#e8eefc;--ok:#1f7a4d;--okb:#e3f4ea;--bad:#b3322b;--badb:#fbe8e6;--warn:#8a5a00;--warnb:#fff3d6;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#201f1e;--ink:#eeeceb;--mute:#a09e97;--line:#34322f;--acc:#7b9cff;--accb:#232b45;--ok:#5fd09a;--okb:#16301f;--bad:#ff8a80;--badb:#3a1b19;--warn:#f1c35c;--warnb:#33290f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#161615;--card:#201f1e;--ink:#eeeceb;--mute:#a09e97;--line:#34322f;--acc:#7b9cff;--accb:#232b45;--ok:#5fd09a;--okb:#16301f;--bad:#ff8a80;--badb:#3a1b19;--warn:#f1c35c;--warnb:#33290f;color-scheme:dark}
+*,*:before,*:after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:720px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.5rem;margin:0}.sub{color:var(--mute);margin:2px 0 16px}
+nav{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
+nav button{flex:1;min-width:90px}
+button,textarea,input{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--card);padding:10px 14px;border-radius:10px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.on,button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+textarea{width:100%;min-height:130px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);resize:vertical}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.row label{color:var(--mute);font-size:.9rem}
+select{font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.opt{display:block;width:100%;text-align:left;margin:8px 0}
+.opt.ok{background:var(--okb);border-color:var(--ok)}
+.opt.bad{background:var(--badb);border-color:var(--bad)}
+.tag{display:inline-block;font-size:.75rem;padding:2px 8px;border-radius:99px;background:var(--accb);color:var(--acc)}
+.fb{border-radius:10px;padding:12px;margin-top:12px}
+.fb.ok{background:var(--okb)}.fb.bad{background:var(--badb)}.fb.hint{background:var(--warnb);margin-top:8px}
+.fb b{display:block;margin-bottom:2px}
+.bar{height:10px;border-radius:6px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%}
+.stat{display:flex;gap:10px;flex-wrap:wrap}.stat div{flex:1;min-width:100px;background:var(--bg);border-radius:10px;padding:10px;text-align:center}
+.stat strong{display:block;font-size:1.5rem}.mute{color:var(--mute);font-size:.9rem}
+.prog{height:6px;background:var(--line);border-radius:4px;margin-bottom:12px}.prog i{display:block;height:100%;background:var(--acc);border-radius:4px}
+.err{color:var(--bad);margin-top:8px}
+.wt{display:grid;grid-template-columns:130px 1fr 44px;gap:8px;align-items:center;margin:8px 0}
+@media(max-width:480px){.wt{grid-template-columns:90px 1fr 40px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>MindFix</h1>
+  <p class="sub">Don’t just see what you got wrong. Learn why it felt right.</p>
+  <nav id="nav"></nav>
+  <main id="main"></main>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+function h(t, a, ...k) {
+  const e = document.createElement(t);
+  for (const [x, v] of Object.entries(a || {})) {
+    if (x === 'class') e.className = v;
+    else if (x.startsWith('on')) e[x] = v;
+    else e.setAttribute(x, v);
+  }
+  for (const c of k.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c));
+  return e;
+}
+const day = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5);
+const GAP = [1, 2, 4, 8, 16];
+let S = (() => { try { const r = localStorage.getItem('mindfix1'); if (r) return JSON.parse(r); } catch (e) {} return { cards: [], stats: {}, streak: 0, last: 0 }; })();
+const save = () => { try { localStorage.setItem('mindfix1', JSON.stringify(S)); } catch (e) {} };
+
+const DEMO = [
+  { topic: 'Physics', q: 'A heavy ball and a light ball are dropped from the same height in a vacuum. Which lands first?', options: ['The heavy ball', 'The light ball', 'They land together', 'It depends on their size only'], answer: 2,
+    why: ['Gravity accelerates every object at the same rate when air resistance is absent.', 'It feels right because feathers fall slower in air, but that is air drag, not mass.', 'Acceleration from gravity is the same for all masses, so they land together.', 'Size matters only through air resistance, which a vacuum removes.'] },
+  { topic: 'Math', q: 'What is the value of (a + b)² ?', options: ['a² + b²', 'a² + 2ab + b²', '2a + 2b', 'a² + ab + b²'], answer: 1,
+    why: ['Tempting because squaring “distributes”, but the cross term 2ab is missing.', 'Expanding (a+b)(a+b) gives a² + ab + ba + b² = a² + 2ab + b².', 'This confuses squaring with doubling.', 'Close, but ab appears twice, not once.'] },
+  { topic: 'Biology', q: 'Which organelle is the main site of ATP production in a cell?', options: ['Nucleus', 'Ribosome', 'Mitochondrion', 'Golgi apparatus'], answer: 2,
+    why: ['The nucleus stores DNA and controls the cell; it does not make most ATP.', 'Ribosomes build proteins; people mix up “making” proteins with making energy.', 'Mitochondria run cellular respiration and make most of the cell’s ATP.', 'The Golgi packages and ships proteins; it is not an energy source.'] },
+  { topic: 'Chemistry', q: 'A solution with pH 3 is how acidic compared to pH 5?', options: ['2 times more acidic', '100 times more acidic', '20 times more acidic', 'Equally acidic'], answer: 1,
+    why: ['Tempting because 5 − 3 = 2, but pH is logarithmic.', 'Each pH step is a factor of 10, so 2 steps is 10² = 100 times.', 'This multiplies 2 by 10 instead of raising 10 to the power 2.', 'Different pH values always mean different acidity.'] }
+];
+
+let view = 'learn', Q = null, err = '', busy = false;
+
+function nav() {
+  const n = $('#nav'); n.textContent = '';
+  const due = dueCards().length;
+  [['learn', 'Learn'], ['review', 'Review' + (due ? ' (' + due + ')' : '')], ['dash', 'Dashboard']].forEach(([k, l]) =>
+    n.append(h('button', { class: view === k ? 'on' : '', onclick: () => { view = k; Q = null; err = ''; render(); } }, l)));
+}
+const dueCards = () => S.cards.filter(c => c.due <= day());
+
+function render() {
+  nav();
+  const m = $('#main'); m.textContent = '';
+  if (Q) return m.append(quizView());
+  if (view === 'learn') m.append(learnView());
+  else if (view === 'review') m.append(reviewView());
+  else m.append(dashView());
+}
+
+function learnView() {
+  const ta = h('textarea', { placeholder: 'Paste your notes, or type a topic (e.g. “Newton’s laws of motion”, “Photosynthesis”)…' });
+  const sel = h('select', {}, ...[5, 8, 10].map(n => h('option', { value: n }, n + ' questions')));
+  const go = h('button', { class: 'pri', onclick: async () => {
+    const t = ta.value.trim();
+    if (t.length < 3) { err = 'Add a topic or some notes first.'; return render(); }
+    busy = true; err = ''; go.disabled = true; go.textContent = 'Generating…';
+    try { const items = await generate(t, +sel.value); startQuiz(items, 'learn'); }
+    catch (e) { busy = false; err = 'Could not generate a quiz (' + (e && e.message ? e.message : 'AI unavailable') + '). Try again, or use the demo quiz.'; render(); }
+    busy = false;
+  } }, 'Generate quiz');
+  return h('div', { class: 'card' },
+    h('b', {}, 'What do you want to master?'),
+    h('div', { class: 'mute' }, 'Every wrong answer gets a misconception breakdown, then returns for spaced review.'),
+    h('div', { style: 'margin-top:10px' }, ta),
+    h('div', { class: 'row' }, sel, go, h('button', { onclick: () => startQuiz(DEMO.map(x => ({ ...x })), 'learn') }, 'Try demo quiz')),
+    err ? h('div', { class: 'err' }, err) : null);
+}
+
+async function generate(text, n) {
+  const sample = window.claude && await claude.use('sample');
+  if (!sample) throw new Error('AI is not available in this view');
+  const p = 'You are a precise exam tutor. Create ' + n + ' multiple-choice questions from the material below. Return ONLY a JSON array, no markdown. ' +
+    'Each item: {"topic": short subtopic label (1-3 words), "q": question, "options": exactly 4 plausible strings, "answer": index 0-3 of the correct option, ' +
+    '"why": array of 4 strings aligned to options; for the correct option one sentence on why it is right; for each wrong option one sentence naming the specific misconception that makes it tempting and the correction}. ' +
+    'Distractors must reflect real student misconceptions. Randomise the correct index. Material:\n' + text.slice(0, 6000);
+  const r = await sample.json(p);
+  const arr = Array.isArray(r) ? r : (r && r.questions) || [];
+  const ok = arr.filter(x => x && x.q && Array.isArray(x.options) && x.options.length === 4 && Number.isInteger(x.answer) && x.answer >= 0 && x.answer < 4 && Array.isArray(x.why) && x.why.length === 4);
+  if (!ok.length) throw new Error('unusable response');
+  return ok.map(x => ({ topic: String(x.topic || 'General'), q: String(x.q), options: x.options.map(String), answer: x.answer, why: x.why.map(String) }));
+}
+
+function startQuiz(items, mode) { Q = { items, i: 0, score: 0, mode, picked: null, missed: [] }; render(); }
+
+function quizView() {
+  const it = Q.items[Q.i], total = Q.items.length;
+  if (Q.i >= total) return doneView();
+  const box = h('div', { class: 'card' },
+    h('div', { class: 'prog' }, h('i', { style: 'width:' + (Q.i / total * 100) + '%' })),
+    h('div', { class: 'mute' }, 'Question ' + (Q.i + 1) + ' of ' + total + ' · ', h('span', { class: 'tag' }, it.topic)),
+    h('h2', { style: 'font-size:1.15rem;margin:8px 0' }, it.q));
+  const fb = h('div', {});
+  it.options.forEach((o, k) => {
+    const b = h('button', { class: 'opt' }, o);
+    b.onclick = () => pick(k, box, fb);
+    box.append(b);
+  });
+  box.append(fb);
+  return box;
+}
+
+function pick(k, box, fb) {
+  if (Q.picked !== null) return;
+  Q.picked = k;
+  const it = Q.items[Q.i], right = k === it.answer;
+  [...box.querySelectorAll('.opt')].forEach((b, j) => { b.disabled = true; if (j === it.answer) b.classList.add('ok'); else if (j === k) b.classList.add('bad'); });
+  if (right) Q.score++; else Q.missed.push(it);
+  record(it, right);
+  fb.append(h('div', { class: 'fb ' + (right ? 'ok' : 'bad') }, h('b', {}, right ? 'Correct' : 'Not quite'), it.why[it.answer]));
+  if (!right) fb.append(h('div', { class: 'fb hint' }, h('b', {}, 'Why “' + it.options[k] + '” felt right'), it.why[k]));
+  fb.append(h('div', { class: 'row' }, h('button', { class: 'pri', onclick: () => { Q.i++; Q.picked = null; render(); } }, Q.i + 1 >= Q.items.length ? 'See results' : 'Next')));
+}
+
+function record(it, right) {
+  const st = S.stats[it.topic] || (S.stats[it.topic] = { r: 0, w: 0 });
+  right ? st.r++ : st.w++;
+  let c = S.cards.find(x => x.q === it.q);
+  if (!c) { c = { ...it, box: 0, due: day() }; S.cards.push(c); }
+  c.box = right ? Math.min(4, c.box + (c.new === false ? 1 : 1)) : 0;
+  c.new = false;
+  c.due = day() + GAP[c.box];
+  save();
+}
+
+function doneView() {
+  const d = day();
+  if (S.last !== d) { S.streak = (S.last === d - 1) ? S.streak + 1 : 1; S.last = d; save(); }
+  const pct = Math.round(Q.score / Q.items.length * 100);
+  const missedTopics = [...new Set(Q.missed.map(x => x.topic))];
+  return h('div', { class: 'card' },
+    h('h2', { style: 'margin:0' }, Q.score + ' / ' + Q.items.length + ' (' + pct + '%)'),
+    h('p', {}, Q.missed.length
+      ? 'Your weak spots this round: ' + missedTopics.join(', ') + '. Missed questions are scheduled for review tomorrow.'
+      : 'Clean sweep. Correct answers are pushed to longer review intervals.'),
+    h('div', { class: 'mute' }, 'Streak: ' + S.streak + ' day' + (S.streak === 1 ? '' : 's')),
+    h('div', { class: 'row' },
+      h('button', { class: 'pri', onclick: () => { view = 'dash'; Q = null; render(); } }, 'Open dashboard'),
+      h('button', { onclick: () => { view = 'learn'; Q = null; render(); } }, 'New quiz')));
+}
+
+function reviewView() {
+  const due = dueCards();
+  if (!due.length) return h('div', { class: 'card' }, h('b', {}, 'Nothing due right now.'),
+    h('p', { class: 'mute' }, S.cards.length ? 'Come back tomorrow. Your next reviews are already scheduled.' : 'Take a quiz first; missed questions will appear here.'));
+  return h('div', { class: 'card' }, h('b', {}, due.length + ' question' + (due.length === 1 ? '' : 's') + ' due'),
+    h('p', { class: 'mute' }, 'Weakest cards come first.'),
+    h('button', { class: 'pri', onclick: () => startQuiz(due.sort((a, b) => a.box - b.box).slice(0, 10).map(c => ({ ...c })), 'review') }, 'Start review'));
+}
+
+function dashView() {
+  const topics = Object.entries(S.stats).map(([t, s]) => ({ t, acc: s.r / (s.r + s.w), n: s.r + s.w })).sort((a, b) => a.acc - b.acc);
+  const tot = Object.values(S.stats).reduce((a, s) => ({ r: a.r + s.r, w: a.w + s.w }), { r: 0, w: 0 });
+  const boxes = [0, 1, 2, 3, 4].map(b => S.cards.filter(c => c.box === b).length);
+  const col = a => a < .5 ? 'var(--bad)' : a < .8 ? 'var(--warn)' : 'var(--ok)';
+  const wrap = h('div', {});
+  wrap.append(h('div', { class: 'card stat' },
+    h('div', {}, h('strong', {}, S.streak), 'day streak'),
+    h('div', {}, h('strong', {}, tot.r + tot.w ? Math.round(tot.r / (tot.r + tot.w) * 100) + '%' : '–'), 'accuracy'),
+    h('div', {}, h('strong', {}, dueCards().length), 'due now')));
+  const wk = h('div', { class: 'card' }, h('b', {}, 'Weak-spot map'), h('div', { class: 'mute' }, 'Lowest accuracy first. Focus here.'));
+  if (!topics.length) wk.append(h('p', { class: 'mute' }, 'No data yet. Take a quiz to build your map.'));
+  topics.forEach(x => wk.append(h('div', { class: 'wt' }, h('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, x.t),
+    h('div', { class: 'bar' }, h('i', { style: 'width:' + Math.round(x.acc * 100) + '%;background:' + col(x.acc) })), h('span', { class: 'mute' }, Math.round(x.acc * 100) + '%'))));
+  wrap.append(wk);
+  wrap.append(h('div', { class: 'card' }, h('b', {}, 'Spaced-repetition boxes'),
+    h('div', { class: 'mute' }, 'Correct answers move up and return less often (1, 2, 4, 8, 16 days). A miss resets to box 1.'),
+    h('div', { class: 'stat', style: 'margin-top:10px' }, ...boxes.map((n, i) => h('div', {}, h('strong', {}, n), 'Box ' + (i + 1))))));
+  const rs = h('button', {}, 'Reset all progress');
+  rs.onclick = () => {
+    if (rs.dataset.s) { S = { cards: [], stats: {}, streak: 0, last: 0 }; save(); render(); return; }
+    rs.dataset.s = 1; rs.textContent = 'Tap again to confirm reset';
+  };
+  wrap.append(h('div', { class: 'row' }, rs));
+  return wrap;
+}
+render();
+</script>
+</body>
+</html>
